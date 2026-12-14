@@ -354,3 +354,10 @@ window.addEventListener('storage', () => {
 
 render();
 checkIncoming();
+
+// PWA: registrar el service worker (offline e instalable).
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  });
+}

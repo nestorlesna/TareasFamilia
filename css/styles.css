@@ -261,3 +261,20 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
   text-align: center;
 }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* Barra inferior */
+.bottombar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 5;
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+}
+.bottombar .btn { flex: 1; max-width: 320px; min-height: 56px; }
+.copy-area { min-height: 220px; font-size: 0.9rem; }

@@ -36,8 +36,13 @@
     <p id="empty" class="empty" hidden>No hay tareas. ¡Agregá la primera!</p>
   </main>
 
+  <footer class="bottombar">
+    <button id="sendBtn" class="btn primary" type="button">📤 Enviar por WhatsApp</button>
+  </footer>
+
   <dialog id="menu" class="sheet" aria-label="Más opciones">
     <div class="menu-items">
+      <button type="button" class="btn" data-action="copy">📋 Copiar texto</button>
       <button type="button" class="btn" data-action="uncheck-all">↩️ Desmarcar todas</button>
       <button type="button" class="btn" data-action="delete-done">🧹 Borrar hechas</button>
       <button type="button" class="btn" data-action="name">🙂 Mi nombre</button>
@@ -48,6 +53,7 @@
   <dialog id="dlg"></dialog>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
+  <script src="./vendor/lz-string.min.js"></script>
   <script type="module" src="./js/app.js"></script>
 </body>
 </html>

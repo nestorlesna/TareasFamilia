@@ -1,7 +1,8 @@
 // Arranque, eventos y render.
 import { loadState, saveState, MAX_NAME } from './store.js';
-import { cleanTitle, normalizeTitle, sortTasks, PRIORITY_LABELS, MAX_TITLE } from './sync.js';
+import { cleanTitle, normalizeTitle, sortTasks, buildMessage, PRIORITY_LABELS, MAX_TITLE } from './sync.js';
 import { $, el, showDialog, confirmDialog, toast } from './ui.js';
+import { importLink, shareText, copyText } from './share.js';
 
 let state = loadState();
 
@@ -181,6 +182,42 @@ async function editName() {
   commit();
 }
 
+/* ---------- Enviar ---------- */
+
+function currentMessage() {
+  return buildMessage(state.name, state.tasks, importLink(state.name, state.tasks));
+}
+
+async function send() {
+  if (!state.tasks.length) {
+    toast('No hay tareas para enviar');
+    return;
+  }
+  await shareText(currentMessage());
+}
+
+async function copyMessage() {
+  if (!state.tasks.length) {
+    toast('No hay tareas para copiar');
+    return;
+  }
+  const text = currentMessage();
+  if (await copyText(text)) {
+    toast('Texto copiado. Pegalo en WhatsApp.');
+    return;
+  }
+  // No se pudo copiar: mostramos el texto seleccionado para copiarlo a mano.
+  const ta = el('textarea', { class: 'copy-area', value: text, readOnly: true, attrs: { 'aria-label': 'Mensaje' } });
+  const shown = showDialog({
+    title: 'Copiar texto',
+    message: 'Mantené apretado el texto y elegí «Copiar».',
+    body: ta,
+    buttons: [{ label: 'Listo', value: true, variant: 'primary', primary: true }],
+  });
+  requestAnimationFrame(() => ta.select());
+  await shown;
+}
+
 /* ---------- Eventos ---------- */
 
 $('#addForm').addEventListener('submit', async (e) => {
@@ -209,6 +246,8 @@ list.addEventListener('click', (e) => {
   else if (act === 'delete') deleteTask(key);
 });
 
+$('#sendBtn').addEventListener('click', send);
+
 $('#menuBtn').addEventListener('click', () => menu.showModal());
 
 menu.addEventListener('click', (e) => {
@@ -224,6 +263,7 @@ menu.addEventListener('click', (e) => {
     'uncheck-all': uncheckAll,
     'delete-done': deleteDone,
     name: editName,
+    copy: copyMessage,
   };
   actions[btn.dataset.action]?.();
 });

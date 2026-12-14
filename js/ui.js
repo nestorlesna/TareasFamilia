@@ -68,7 +68,10 @@ export function showDialog({ title, message, body, buttons }) {
         finish(primary.value);
       });
       dlg.oncancel = () => finish(null);
-      dlg.onclose = () => finish(null);
+      // El evento "close" llega asíncrono: si ya se abrió otro diálogo, es del anterior.
+      dlg.onclose = () => {
+        if (!dlg.open) finish(null);
+      };
 
       dlg.textContent = '';
       dlg.append(form);

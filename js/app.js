@@ -1,7 +1,19 @@
 // Arranque, eventos y render.
 import { loadState, saveState, MAX_NAME } from './store.js';
-import { cleanTitle, normalizeTitle, sortTasks, buildMessage, PRIORITY_LABELS, MAX_TITLE } from './sync.js';
-import { $, el, showDialog, confirmDialog, toast } from './ui.js';
+import {
+  cleanTitle,
+  normalizeTitle,
+  sortTasks,
+  buildMessage,
+  extractPayload,
+  decodePayload,
+  mergeTasks,
+  importSummary,
+  PRIORITY_LABELS,
+  MAX_TITLE,
+  INVALID_MESSAGE,
+} from './sync.js';
+import { $, el, showDialog, confirmDialog, alertDialog, toast } from './ui.js';
 import { importLink, shareText, copyText } from './share.js';
 
 let state = loadState();
@@ -218,6 +230,70 @@ async function copyMessage() {
   await shown;
 }
 
+/* ---------- Recibir ---------- */
+
+/** Punto de entrada único para las tres formas de recibir: hash, share target y pegar. */
+async function importFromText(text) {
+  const encoded = extractPayload(text);
+  const result = encoded ? decodePayload(encoded, LZString.decompressFromEncodedURIComponent) : null;
+  if (!result || !result.ok || result.tasks.length === 0) {
+    await alertDialog(INVALID_MESSAGE, 'No se pudo importar');
+    return;
+  }
+  const { from, tasks } = result;
+  const n = tasks.length;
+  const what = n === 1 ? '1 tarea' : `${n} tareas`;
+  const preview = el(
+    'ul',
+    { class: 'preview-list' },
+    sortTasks(tasks).map((t) => el('li', { text: `${t.done ? '✅' : '⬜'} ${t.title}` }))
+  );
+  const value = await showDialog({
+    title: 'Recibir tareas',
+    message: `${from ? `${from} te envió` : 'Te enviaron'} ${what}. ¿Importar?`,
+    body: preview,
+    buttons: [
+      { label: 'Cancelar', value: null },
+      { label: 'Importar', value: 'import', variant: 'primary', primary: true },
+    ],
+  });
+  if (value !== 'import') return;
+  const merged = mergeTasks(state.tasks, tasks);
+  state.tasks = merged.tasks;
+  commit();
+  toast(importSummary(from, merged.added, merged.updated));
+}
+
+/** Revisa si la app se abrió con un link (#i=...) o desde "Compartir" (?text=...&url=...). */
+async function checkIncoming() {
+  const params = new URLSearchParams(location.search);
+  const shared = ['title', 'text', 'url'].map((k) => params.get(k) || '').join('\n').trim();
+  const hasHash = location.hash.startsWith('#i=');
+  if (!hasHash && !shared) return;
+  const source = hasHash ? location.hash : shared;
+  // Limpiar hash y parámetros para que recargar no vuelva a importar.
+  history.replaceState(null, '', location.pathname);
+  await importFromText(source);
+}
+
+async function pasteDialog() {
+  const ta = el('textarea', {
+    placeholder: 'Pegá acá el mensaje completo o solo el link',
+    attrs: { 'aria-label': 'Mensaje recibido' },
+  });
+  const value = await showDialog({
+    title: 'Recibir / Pegar tareas',
+    message: 'Copiá el mensaje de WhatsApp y pegalo acá.',
+    body: ta,
+    buttons: [
+      { label: 'Cancelar', value: null },
+      { label: 'Importar', value: 'import', variant: 'primary', primary: true },
+    ],
+  });
+  if (value !== 'import') return;
+  await importFromText(ta.value);
+}
+
 /* ---------- Eventos ---------- */
 
 $('#addForm').addEventListener('submit', async (e) => {
@@ -247,6 +323,8 @@ list.addEventListener('click', (e) => {
 });
 
 $('#sendBtn').addEventListener('click', send);
+$('#receiveBtn').addEventListener('click', pasteDialog);
+window.addEventListener('hashchange', checkIncoming);
 
 $('#menuBtn').addEventListener('click', () => menu.showModal());
 
@@ -275,3 +353,4 @@ window.addEventListener('storage', () => {
 });
 
 render();
+checkIncoming();

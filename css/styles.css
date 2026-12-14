@@ -237,7 +237,7 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
 .dlg-msg { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
 .dlg-buttons { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; margin-top: 4px; }
 .dlg-buttons .btn { flex: 1; }
-.preview-list { margin: 0; padding-left: 1.2em; max-height: 40vh; overflow: auto; overflow-wrap: anywhere; }
+.preview-list { margin: 0; padding: 0; list-style: none; max-height: 40vh; overflow: auto; overflow-wrap: anywhere; }
 
 .sheet { margin: auto auto 0; border-radius: 18px 18px 0 0; width: 100%; max-width: 640px; }
 .menu-items { display: grid; gap: 8px; }

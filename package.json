@@ -1,0 +1,13 @@
+{
+  "name": "tareas-familia",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Lista de tareas familiar (PWA) que se comparte por WhatsApp.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.mjs\""
+  },
+  "devDependencies": {
+    "lz-string": "^1.5.0"
+  }
+}

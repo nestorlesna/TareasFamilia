@@ -29,6 +29,11 @@ import {
   rewardsPayload,
   parseWalletPayload,
   sanitizeRewards,
+  cleanReward,
+  addMovement,
+  redeem,
+  requestPayload,
+  parseRequest,
   DEFAULT_BONUS,
 } from './wallet.js';
 
@@ -354,12 +359,17 @@ async function copyMessage() {
 async function importFromText(text) {
   const encoded = extractPayload(text);
   const result = encoded ? decodePayload(encoded, LZString.decompressFromEncodedURIComponent) : null;
-  if (!result || !result.ok || result.tasks.length === 0) {
+  const request = result?.ok ? parseRequest(result.extra.c) : null;
+  if (!result || !result.ok || (result.tasks.length === 0 && !request)) {
     await alertDialog(INVALID_MESSAGE, 'No se pudo importar');
     return;
   }
   if (isBank()) {
-    await bankImport(result);
+    await bankImport(result, request);
+    return;
+  }
+  if (result.tasks.length === 0) {
+    await alertDialog('Es un pedido de canje: hay que abrirlo en el celular del banco.', 'Pedido de canje');
     return;
   }
   const { from, tasks, extra } = result;
@@ -408,10 +418,15 @@ async function askAccountName() {
 }
 
 /** Importar en el celular banco: además del merge, acredita las tareas que pasan a hechas. */
-async function bankImport({ from, tasks }) {
+async function bankImport({ from, tasks }, request) {
   const name = from || (await askAccountName());
   if (!name) return;
   const key = accountKey(name);
+  if (tasks.length) await bankImportTasks(key, name, tasks);
+  if (request) await handleRequest(key, name, request);
+}
+
+async function bankImportTasks(key, name, tasks) {
   const account = state.bank.accounts[key] || newAccount(name);
 
   const credits = computeCredits(state.tasks, tasks);
@@ -486,6 +501,297 @@ async function pasteDialog() {
   if (value !== 'import') return;
   await importFromText(ta.value);
 }
+
+/* ---------- Premios y canjes ---------- */
+
+const fmtDate = (at) => {
+  if (!at) return '';
+  const d = new Date(at);
+  return `${d.getDate()}/${d.getMonth() + 1}`;
+};
+const fmtDelta = (n) => (n >= 0 ? `+🪙${n}` : `−🪙${-n}`);
+const rewardLabel = (r) => `${r.emoji} ${r.name}`;
+
+function historyList(history) {
+  if (!history.length) return el('p', { class: 'muted', text: 'Todavía no hay movimientos.' });
+  return el(
+    'ul',
+    { class: 'history' },
+    [...history].reverse().map((h) =>
+      el('li', {}, [
+        el('span', { class: h.delta >= 0 ? 'plus' : 'minus', text: fmtDelta(h.delta) }),
+        el('span', { class: 'h-reason', text: h.reason }),
+        el('span', { class: 'h-date', text: fmtDate(h.at) }),
+      ])
+    )
+  );
+}
+
+/** Pide un pedido de canje que viene del hijo. */
+async function handleRequest(key, name, request) {
+  const account = state.bank.accounts[key] || newAccount(name);
+  // El precio lo decide el banco: si el premio está en la lista, vale lo de la lista.
+  const known = state.rewards.find((r) => normalizeTitle(r.name) === normalizeTitle(request.name));
+  const reward = known || request;
+  if (account.balance < reward.cost) {
+    await alertDialog(
+      `${account.name} pidió ${rewardLabel(reward)} (🪙${reward.cost}), pero tiene 🪙${account.balance}. No le alcanza.`,
+      '🎁 Pedido de canje'
+    );
+    return;
+  }
+  const value = await showDialog({
+    title: '🎁 Pedido de canje',
+    message:
+      `${account.name} quiere canjear ${rewardLabel(reward)} por 🪙${reward.cost}.` +
+      (known ? '' : '\n(No está en tu lista de premios.)') +
+      `\nSaldo: 🪙${account.balance} → 🪙${account.balance - reward.cost}.\n\n¿Aprobar?`,
+    buttons: [
+      { label: 'Rechazar', value: null },
+      { label: 'Aprobar', value: 'ok', variant: 'primary', primary: true },
+    ],
+  });
+  if (value !== 'ok') return;
+  await doRedeem(key, account, reward);
+}
+
+async function doRedeem(key, account, reward) {
+  const r = redeem(account, reward);
+  if (!r.ok) {
+    toast(`No le alcanza: tiene 🪙${account.balance}`);
+    return;
+  }
+  state.bank.accounts[key] = r.account;
+  commit();
+  const notify = await confirmDialog(
+    `Listo: ${rewardLabel(reward)} para ${account.name}. Le quedan 🪙${r.account.balance}.\n\n¿Le avisás con el saldo actualizado?`,
+    'Enviar'
+  );
+  if (notify) await shareText(currentMessage(r.account));
+}
+
+/** El banco elige una cuenta (si hay una sola, esa). Devuelve la clave o null. */
+async function chooseAccountKey(title) {
+  const list = accounts();
+  if (!list.length) {
+    toast('Todavía no hay cuentas: se crean al importar tareas');
+    return null;
+  }
+  if (list.length === 1) return accountKey(list[0].name);
+  return showDialog({
+    title,
+    body: el(
+      'div',
+      { class: 'menu-items' },
+      list.map((a) => el('button', { type: 'button', class: 'btn', text: `${a.name} · 🪙${a.balance}`, dataset: { value: accountKey(a.name) } }))
+    ),
+    buttons: [{ label: 'Cancelar', value: null }],
+  });
+}
+
+async function bankRedeem(reward) {
+  const key = await chooseAccountKey(`¿Quién canjea ${rewardLabel(reward)}?`);
+  if (!key) return;
+  const account = state.bank.accounts[key];
+  if (account.balance < reward.cost) {
+    toast(`No le alcanza: ${account.name} tiene 🪙${account.balance}`);
+    return;
+  }
+  const ok = await confirmDialog(
+    `¿Canjear ${rewardLabel(reward)} para ${account.name}?\nSaldo: 🪙${account.balance} → 🪙${account.balance - reward.cost}.`,
+    'Canjear'
+  );
+  if (ok) await doRedeem(key, account, reward);
+}
+
+async function adjustAccount(key) {
+  const account = state.bank.accounts[key];
+  const amount = el('input', { type: 'number', min: '1', max: String(MAX_VALUE), placeholder: 'Cantidad', attrs: { inputmode: 'numeric', 'aria-label': 'Cantidad' } });
+  const reason = el('input', { type: 'text', maxLength: 60, placeholder: 'Motivo (ej.: ayudó con la compra)', attrs: { 'aria-label': 'Motivo' } });
+  const value = await showDialog({
+    title: `± Ajuste para ${account.name}`,
+    message: `Saldo actual: 🪙${account.balance}`,
+    body: el('div', { class: 'dlg-form' }, [amount, reason]),
+    buttons: [
+      { label: 'Cancelar', value: null },
+      { label: '➖ Restar', value: 'minus', variant: 'danger' },
+      { label: '➕ Sumar', value: 'plus', variant: 'primary', primary: true },
+    ],
+  });
+  if (!value) return;
+  const n = cleanValue(amount.value);
+  if (!n) {
+    toast('Poné una cantidad');
+    return;
+  }
+  const why = reason.value.trim() || 'Ajuste manual';
+  state.bank.accounts[key] = addMovement(account, value === 'plus' ? n : -n, `✍️ ${why}`);
+  commit();
+  toast(`${account.name}: 🪙${state.bank.accounts[key].balance}`);
+}
+
+async function showHistory(title, history) {
+  await showDialog({ title, body: historyList(history), buttons: [{ label: 'Cerrar', value: null, primary: true }] });
+}
+
+/** Alta o edición de un premio. index = -1 para uno nuevo. */
+async function editReward(index) {
+  const r = state.rewards[index] || { emoji: '🎁', name: '', cost: 50 };
+  const emoji = el('input', { type: 'text', value: r.emoji, maxLength: 8, attrs: { 'aria-label': 'Emoji' } });
+  const name = el('input', { type: 'text', value: r.name, maxLength: 60, placeholder: 'Ej.: 1 hora de Play', attrs: { 'aria-label': 'Premio' } });
+  const cost = el('input', { type: 'number', value: String(r.cost), min: '0', max: String(MAX_VALUE), attrs: { inputmode: 'numeric', 'aria-label': 'Precio' } });
+  const buttons = [
+    { label: 'Cancelar', value: null },
+    { label: 'Guardar', value: 'save', variant: 'primary', primary: true },
+  ];
+  if (index >= 0) buttons.unshift({ label: 'Borrar', value: 'delete', variant: 'danger' });
+  const value = await showDialog({
+    title: index >= 0 ? 'Editar premio' : 'Nuevo premio',
+    body: el('div', { class: 'dlg-form' }, [
+      el('div', { class: 'edit-row' }, [el('div', { class: 'emoji-field' }, emoji), name]),
+      el('label', { class: 'field-row' }, [el('span', { text: 'Precio en 🪙' }), cost]),
+    ]),
+    buttons,
+  });
+  if (value === 'delete') {
+    if (await confirmDialog(`¿Borrar el premio ${rewardLabel(r)}?`, 'Borrar', 'danger')) {
+      state.rewards.splice(index, 1);
+      commit();
+    }
+    return;
+  }
+  if (value !== 'save') return;
+  const clean = cleanReward({ emoji: emoji.value, name: name.value, cost: cost.value });
+  if (!clean) {
+    toast('Falta el nombre o el precio');
+    return;
+  }
+  const dup = state.rewards.findIndex((x) => normalizeTitle(x.name) === normalizeTitle(clean.name));
+  if (dup >= 0 && dup !== index) {
+    toast('Ya hay un premio con ese nombre');
+    return;
+  }
+  if (index >= 0) state.rewards[index] = clean;
+  else state.rewards.push(clean);
+  commit();
+}
+
+function rewardRow(r, i, actions) {
+  return el('li', { class: 'reward' }, [
+    el('span', { class: 'r-emoji', text: r.emoji }),
+    el('span', { class: 'r-name', text: r.name }),
+    el('span', { class: 'coins', text: `🪙${r.cost}` }),
+    ...actions.map((a) => el('button', { type: 'button', class: `btn small ${a.variant || ''}`, text: a.label, dataset: { value: `${a.act}:${i}` }, attrs: a.aria ? { 'aria-label': a.aria } : {} })),
+  ]);
+}
+
+/** Panel del banco: cuentas, movimientos, ajustes y premios. */
+async function bankPanel() {
+  for (;;) {
+    const body = el('div', { class: 'panel' });
+    const list = accounts();
+    if (!list.length) body.append(el('p', { class: 'muted', text: 'Las cuentas se crean solas cuando importás las tareas de alguien.' }));
+    for (const a of list) {
+      const key = accountKey(a.name);
+      const streak = activeStreak(a);
+      body.append(
+        el('div', { class: 'account' }, [
+          el('div', { class: 'cash-row' }, [
+            el('strong', { text: a.name }),
+            el('span', { class: 'cash-amount', text: `🪙${a.balance}` }),
+            streak ? el('span', { class: 'cash-streak', text: `🔥${streak}` }) : null,
+          ]),
+          el('div', { class: 'row-buttons' }, [
+            el('button', { type: 'button', class: 'btn small', text: '📜 Movimientos', dataset: { value: `hist:${key}` } }),
+            el('button', { type: 'button', class: 'btn small', text: '± Ajuste', dataset: { value: `adjust:${key}` } }),
+          ]),
+        ])
+      );
+    }
+    body.append(el('h3', { text: '🎁 Premios' }));
+    body.append(
+      el(
+        'ul',
+        { class: 'rewards' },
+        state.rewards.map((r, i) =>
+          rewardRow(r, i, [
+            { act: 'redeem', label: 'Canjear', variant: 'primary' },
+            { act: 'editr', label: '✏️', aria: `Editar ${r.name}` },
+          ])
+        )
+      )
+    );
+    body.append(el('button', { type: 'button', class: 'btn', text: '➕ Agregar premio', dataset: { value: 'addr:-1' } }));
+
+    const value = await showDialog({ title: '🏦 TareaCash', body, buttons: [{ label: 'Cerrar', value: null, primary: true }] });
+    if (!value) return;
+    const [act, arg] = value.split(/:(.*)/s);
+    if (act === 'hist') await showHistory(`📜 ${state.bank.accounts[arg].name}`, state.bank.accounts[arg].history);
+    else if (act === 'adjust') await adjustAccount(arg);
+    else if (act === 'redeem') await bankRedeem(state.rewards[Number(arg)]);
+    else if (act === 'editr') await editReward(Number(arg));
+    else if (act === 'addr') await editReward(-1);
+  }
+}
+
+/** El hijo pide un canje: arma un mensaje para el banco. */
+async function requestReward(reward) {
+  if (state.wallet && state.wallet.amount < reward.cost) {
+    await alertDialog(`Te faltan 🪙${reward.cost - state.wallet.amount} para ${rewardLabel(reward)}. ¡Seguí haciendo tareas! 💪`, 'Todavía no');
+    return;
+  }
+  const ok = await confirmDialog(`¿Pedir ${rewardLabel(reward)} por 🪙${reward.cost}? Se lo mandás al banco para que lo apruebe.`, 'Pedir');
+  if (!ok) return;
+  const who = state.name || 'Alguien';
+  const link = importLink(state.name, state.tasks, { c: requestPayload(reward) });
+  await shareText(`🎁 ${who} quiere canjear: ${rewardLabel(reward)} (🪙${reward.cost})\n\nAbrir en la app 👇\n${link}`);
+}
+
+/** Panel del hijo: saldo, premios para pedir, meta y movimientos. */
+async function kidPanel() {
+  for (;;) {
+    const body = el('div', { class: 'panel' });
+    const w = state.wallet;
+    body.append(
+      w
+        ? el('div', { class: 'cash-row' }, [
+            el('span', { class: 'cash-amount', text: `🪙${w.amount}` }),
+            el('span', { class: 'muted', text: 'TareaCash' }),
+            w.streak ? el('span', { class: 'cash-streak', text: `🔥${w.streak}` }) : null,
+          ])
+        : el('p', { class: 'muted', text: 'Todavía no recibiste tu saldo. Llega cuando el banco te manda las tareas.' })
+    );
+    body.append(el('h3', { text: '🎁 Premios' }));
+    if (!state.rewards.length) body.append(el('p', { class: 'muted', text: 'No hay premios cargados.' }));
+    body.append(
+      el(
+        'ul',
+        { class: 'rewards' },
+        state.rewards.map((r, i) =>
+          rewardRow(r, i, [
+            { act: 'goal', label: normalizeTitle(state.goal) === normalizeTitle(r.name) ? '⭐' : '☆', aria: `Elegir ${r.name} como meta` },
+            { act: 'req', label: 'Pedir', variant: 'primary' },
+          ])
+        )
+      )
+    );
+    if (w) {
+      body.append(el('h3', { text: '📜 Últimos movimientos' }));
+      body.append(historyList(w.history));
+    }
+    const value = await showDialog({ title: '🪙 Mis TareaCash', body, buttons: [{ label: 'Cerrar', value: null, primary: true }] });
+    if (!value) return;
+    const [act, arg] = value.split(':');
+    const reward = state.rewards[Number(arg)];
+    if (act === 'req') await requestReward(reward);
+    else if (act === 'goal') {
+      state.goal = normalizeTitle(state.goal) === normalizeTitle(reward.name) ? '' : reward.name;
+      commit();
+    }
+  }
+}
+
+const cashPanel = () => (isBank() ? bankPanel() : kidPanel());
 
 /* ---------- Modo banco ---------- */
 
@@ -634,6 +940,7 @@ list.addEventListener('click', (e) => {
 });
 
 $('#sendBtn').addEventListener('click', send);
+$('#cashCard').addEventListener('click', cashPanel);
 $('#receiveBtn').addEventListener('click', pasteDialog);
 window.addEventListener('hashchange', checkIncoming);
 
@@ -655,6 +962,7 @@ menu.addEventListener('click', (e) => {
     copy: copyMessage,
     bank: bankMenu,
     values: editValues,
+    cash: cashPanel,
   };
   actions[btn.dataset.action]?.();
 });

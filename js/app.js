@@ -1034,8 +1034,31 @@ render();
 checkIncoming();
 
 // PWA: registrar el service worker (offline e instalable).
+function showUpdateBanner() {
+  if ($('#updateBanner')) return;
+  document.body.append(
+    el('div', { id: 'updateBanner', class: 'update-banner', attrs: { role: 'status' } }, [
+      el('span', { text: '✨ Hay una versión nueva' }),
+      el('button', { type: 'button', class: 'btn primary small', text: 'Actualizar', onClick: () => location.reload() }),
+    ])
+  );
+}
+
 if ('serviceWorker' in navigator) {
+  const hadController = !!navigator.serviceWorker.controller;
+  // Cuando se activa un service worker nuevo, avisar (salvo en la primera instalación).
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (hadController) showUpdateBanner();
+  });
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').catch(() => {});
+    navigator.serviceWorker
+      .register('./sw.js')
+      .then((reg) => {
+        // La app instalada puede quedar abierta días: buscar versiones nuevas al volver a ella.
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible') reg.update().catch(() => {});
+        });
+      })
+      .catch(() => {});
   });
 }

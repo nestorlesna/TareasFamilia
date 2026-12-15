@@ -83,13 +83,27 @@ function renderCashCard() {
     return;
   }
   if (state.wallet) {
+    const w = state.wallet;
     card.append(
       el('div', { class: 'cash-row' }, [
-        el('span', { class: 'cash-amount', text: `🪙${state.wallet.amount}` }),
+        el('span', { class: 'cash-amount', text: `🪙${w.amount}` }),
         el('span', { class: 'cash-sub', text: 'TareaCash' }),
-        state.wallet.streak ? el('span', { class: 'cash-streak', text: `🔥${state.wallet.streak}` }) : null,
+        w.streak ? el('span', { class: 'cash-streak', text: `🔥${w.streak} ${w.streak === 1 ? 'día' : 'días'}` }) : null,
       ])
     );
+    const goal = state.rewards.find((r) => normalizeTitle(r.name) === normalizeTitle(state.goal));
+    if (goal) {
+      const pct = goal.cost ? Math.min(100, Math.round((w.amount / goal.cost) * 100)) : 100;
+      const missing = goal.cost - w.amount;
+      card.append(
+        el('div', { class: 'cash-sub', text: `Meta: ${rewardLabel(goal)} · ${missing > 0 ? `te faltan 🪙${missing}` : '¡ya te alcanza! Pedilo 🎉'}` }),
+        el('div', { class: 'goal-bar', attrs: { role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(pct) } }, [
+          el('span', { attrs: { style: `width:${pct}%` } }),
+        ])
+      );
+    } else {
+      card.append(el('div', { class: 'cash-sub', text: 'Tocá acá para ver los premios y elegir tu meta ⭐' }));
+    }
     card.hidden = false;
     return;
   }
@@ -383,7 +397,7 @@ async function importFromText(text) {
   );
   const value = await showDialog({
     title: 'Recibir tareas',
-    message: `${from ? `${from} te envió` : 'Te enviaron'} ${what}. ¿Importar?`,
+    message: `${from ? `${from} te envió` : 'Te enviaron'} ${what}.${wallet ? `\n💰 Tu saldo: 🪙${wallet.amount}` : ''}\n¿Importar?`,
     body: preview,
     buttons: [
       { label: 'Cancelar', value: null },

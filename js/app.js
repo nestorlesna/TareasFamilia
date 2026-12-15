@@ -17,6 +17,7 @@ import {
 } from './sync.js';
 import { $, el, showDialog, confirmDialog, alertDialog, toast } from './ui.js';
 import { importLink, shareText, copyText } from './share.js';
+import { flyCoins, confetti, ding } from './fx.js';
 import {
   accountKey,
   newAccount,
@@ -115,6 +116,7 @@ function render() {
   const done = state.tasks.filter((t) => t.done).length;
   $('#heading').textContent = (isBank() ? '🏦 ' : '') + (state.name ? `Tareas de ${state.name}` : 'Tareas');
   document.querySelectorAll('.bank-only').forEach((b) => (b.hidden = !isBank()));
+  $('#soundBtn').textContent = state.sound ? '🔊 Sonido: sí' : '🔇 Sonido: no';
   renderCashCard();
   $('#progress').textContent = `${done}/${total} hechas`;
 
@@ -247,11 +249,30 @@ async function deleteTask(key) {
   commit();
 }
 
+const sound = (kind) => state.sound && ding(kind);
+
+/** Festejo: confeti y sonido. */
+function celebrate(emoji) {
+  confetti(emoji);
+  sound('win');
+}
+
 function toggleTask(key) {
   const task = state.tasks.find((t) => normalizeTitle(t.title) === key);
   if (!task) return;
   task.done = !task.done;
+  const li = [...list.children].find((x) => x.dataset.key === key);
+  const rect = li?.querySelector('.check').getBoundingClientRect();
   commit();
+  if (!task.done) return;
+  flyCoins(rect, $('#cashCard'), task.value ? `+🪙${task.value}` : '');
+  sound('coin');
+  if (state.tasks.every((t) => t.done)) {
+    setTimeout(() => {
+      celebrate();
+      toast(isBank() ? '¡Todas hechas! 🎉' : '¡Todas hechas! 🎉 Mandáselas al banco para cobrar.');
+    }, 400);
+  }
 }
 
 /* ---------- Acciones generales ---------- */
@@ -407,10 +428,21 @@ async function importFromText(text) {
   if (value !== 'import') return;
   const merged = mergeTasks(state.tasks, tasks, { defaults: state.values });
   state.tasks = merged.tasks;
+  const before = state.wallet?.amount ?? 0;
   if (wallet) state.wallet = { amount: wallet.amount, from, at: Date.now(), history: wallet.history, streak: wallet.streak };
   if (Array.isArray(extra.p)) state.rewards = sanitizeRewards(extra.p);
   commit();
   toast(importSummary(from, merged.added, merged.updated) + (wallet ? ` · Saldo 🪙${wallet.amount}` : ''));
+  if (wallet && wallet.amount > before) {
+    const goal = state.rewards.find((r) => normalizeTitle(r.name) === normalizeTitle(state.goal));
+    if (goal && before < goal.cost && wallet.amount >= goal.cost) {
+      celebrate('🎁');
+      setTimeout(() => toast(`¡Ya te alcanza para ${rewardLabel(goal)}! Pedilo en 🎁 Premios`), 3600);
+    } else {
+      flyCoins($('#cashCard').getBoundingClientRect(), null, `+🪙${wallet.amount - before}`);
+      sound('coin');
+    }
+  }
 }
 
 /** Pide el nombre de la cuenta cuando el mensaje no lo trae. */
@@ -484,6 +516,11 @@ async function bankImportTasks(key, name, tasks) {
   state.bank.accounts[key] = result.account;
   commit();
   toast(importSummary(account.name, merged.added, merged.updated) + (total ? ` · +🪙${total}` : ''));
+  if (result.dayBonus || result.streakBonus) celebrate('⭐');
+  else if (total) {
+    flyCoins($('#cashCard').getBoundingClientRect(), null, `+🪙${total}`);
+    sound('coin');
+  }
 }
 
 /** Revisa si la app se abrió con un link (#i=...) o desde "Compartir" (?text=...&url=...). */
@@ -577,6 +614,7 @@ async function doRedeem(key, account, reward) {
   }
   state.bank.accounts[key] = r.account;
   commit();
+  celebrate('🎁');
   const notify = await confirmDialog(
     `Listo: ${rewardLabel(reward)} para ${account.name}. Le quedan 🪙${r.account.balance}.\n\n¿Le avisás con el saldo actualizado?`,
     'Enviar'
@@ -977,6 +1015,11 @@ menu.addEventListener('click', (e) => {
     bank: bankMenu,
     values: editValues,
     cash: cashPanel,
+    sound: () => {
+      state.sound = !state.sound;
+      commit();
+      if (state.sound) ding();
+    },
   };
   actions[btn.dataset.action]?.();
 });

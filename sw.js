@@ -1,6 +1,6 @@
 // Service worker: app shell en caché (cache-first).
 // Cada vez que se cambie un archivo de la app hay que subir la versión.
-const CACHE = 'tareas-v5';
+const CACHE = 'tareas-v6';
 
 const SHELL = [
   './',
@@ -13,6 +13,7 @@ const SHELL = [
   './js/share.js',
   './js/ui.js',
   './js/wallet.js',
+  './js/fx.js',
   './vendor/lz-string.min.js',
   './icons/icon.svg',
   './icons/icon-192.png',
@@ -21,7 +22,13 @@ const SHELL = [
 ];
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)).then(() => self.skipWaiting()));
+  // cache: 'reload' evita copiar archivos viejos de la caché HTTP del navegador.
+  event.waitUntil(
+    caches
+      .open(CACHE)
+      .then((cache) => cache.addAll(SHELL.map((url) => new Request(url, { cache: 'reload' }))))
+      .then(() => self.skipWaiting())
+  );
 });
 
 self.addEventListener('activate', (event) => {

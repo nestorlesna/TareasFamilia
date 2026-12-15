@@ -62,6 +62,12 @@ export function showDialog({ title, message, body, buttons }) {
       }
       form.append(row);
 
+      // Botones dentro del cuerpo con data-value cierran el diálogo con ese valor.
+      form.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-value]');
+        if (b && form.contains(b)) finish(b.dataset.value);
+      });
+
       const primary = buttons.find((b) => b.primary) || buttons[0];
       form.addEventListener('submit', (e) => {
         e.preventDefault();

@@ -1,6 +1,6 @@
 // Service worker: app shell en caché (cache-first).
 // Cada vez que se cambie un archivo de la app hay que subir la versión.
-const CACHE = 'tareas-v2';
+const CACHE = 'tareas-v3';
 
 const SHELL = [
   './',

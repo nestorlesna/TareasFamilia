@@ -6,9 +6,9 @@ export function baseUrl() {
   return location.origin + location.pathname;
 }
 
-/** Link de importación con el payload comprimido en el hash. */
-export function importLink(name, tasks) {
-  return `${baseUrl()}#i=${encodePayload(name, tasks, LZString.compressToEncodedURIComponent)}`;
+/** Link de importación con el payload comprimido en el hash. `extra`: campos opcionales (saldo, premios, canje). */
+export function importLink(name, tasks, extra = {}) {
+  return `${baseUrl()}#i=${encodePayload(name, tasks, LZString.compressToEncodedURIComponent, extra)}`;
 }
 
 /**

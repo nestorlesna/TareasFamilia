@@ -21,6 +21,8 @@
   </header>
 
   <main>
+    <button id="cashCard" class="cash-card" type="button" hidden></button>
+
     <form id="addForm" class="add-form" autocomplete="off">
       <label class="sr-only" for="newTitle">Nueva tarea</label>
       <input id="newTitle" type="text" maxlength="100" placeholder="Nueva tarea…" enterkeyhint="done">
@@ -54,6 +56,8 @@
       <button type="button" class="btn" data-action="uncheck-all">↩️ Desmarcar todas</button>
       <button type="button" class="btn" data-action="delete-done">🧹 Borrar hechas</button>
       <button type="button" class="btn" data-action="name">🙂 Mi nombre</button>
+      <button type="button" class="btn bank-only" data-action="values" hidden>⚙️ Valores de TareaCash</button>
+      <button type="button" class="btn" data-action="bank">🏦 Modo banco</button>
       <button type="button" class="btn ghost" data-action="close">Cerrar</button>
     </div>
   </dialog>

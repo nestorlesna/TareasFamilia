@@ -178,7 +178,7 @@ test('el merge usa el valor recibido, salvo en el banco (keepLocalValue)', () =>
   assert.equal(mergeTasks(local, incoming).tasks[0].value, 999);
   const banco = mergeTasks(local, incoming, { keepLocalValue: true }).tasks;
   assert.equal(banco[0].value, 20);
-  assert.equal(banco[1].value, 50); // las nuevas traen su valor
+  assert.equal(banco[1].value, 30); // en el banco las nuevas toman el valor por defecto
 });
 
 test('si llega una tarea sin valor se conserva el local o se usa el de su prioridad', () => {

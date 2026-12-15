@@ -128,8 +128,9 @@ export function extractPayload(text) {
  * - Si no existe, se agrega.
  * - Si existe, se reemplazan título, prioridad, hecha y valor.
  * - Las locales que no vienen quedan como están (nunca borra).
- * Con `keepLocalValue` (celular banco) el valor de las tareas que ya existen
- * no cambia: el valor lo decide el banco.
+ * Con `keepLocalValue` (celular banco) el valor lo decide el banco: las que
+ * ya existen conservan el suyo y las nuevas toman el valor por defecto de su
+ * prioridad, sin importar el que traigan.
  * Si una tarea llega sin valor (app vieja), se conserva el local o se usa el
  * valor por defecto de su prioridad.
  * Devuelve { tasks, added, updated } sin modificar los arreglos originales.
@@ -145,6 +146,7 @@ export function mergeTasks(local, incoming, { keepLocalValue = false, defaults =
     const incValue = cleanValue(inc.value);
     let value;
     if (existing && (keepLocalValue || incValue === null)) value = existing.value;
+    else if (keepLocalValue) value = defaults[inc.priority] ?? DEFAULT_VALUES[1];
     else value = incValue ?? defaults[inc.priority] ?? DEFAULT_VALUES[1];
     const task = { title: inc.title, priority: inc.priority, done: !!inc.done, value };
     if (existing) {

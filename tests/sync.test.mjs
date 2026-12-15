@@ -13,12 +13,14 @@ import {
   importSummary,
   buildMessage,
   INVALID_MESSAGE,
+  DEFAULT_VALUES,
+  cleanValue,
 } from '../js/sync.js';
 
 const compress = LZString.compressToEncodedURIComponent;
 const decompress = LZString.decompressFromEncodedURIComponent;
 
-const T = (title, priority = 1, done = false) => ({ title, priority, done });
+const T = (title, priority = 1, done = false, value = DEFAULT_VALUES[priority]) => ({ title, priority, done, value });
 
 test('la normalización trata como iguales títulos con espacios, mayúsculas y tildes', () => {
   const a = normalizeTitle('Tender la cama');
@@ -102,7 +104,7 @@ test('ida y vuelta: payload → comprimir → descomprimir → parsear da las mi
   const obj = buildPayloadObject('Papá', tasks);
   assert.equal(obj.v, 1);
   assert.equal(obj.de, 'Papá');
-  assert.deepEqual(obj.t[0], ['Ordenar el cuarto', 1, 0]);
+  assert.deepEqual(obj.t[0], ['Ordenar el cuarto', 1, 0, 20]);
 
   const encoded = encodePayload('Papá', tasks, compress);
   const link = `https://ejemplo.github.io/tareas/#i=${encoded}`;
@@ -132,20 +134,56 @@ test('el orden es pendientes primero, después prioridad, después alfabético',
 
 test('el mensaje de WhatsApp tiene el formato esperado', () => {
   const tasks = [T('Ordenar el cuarto', 0), T('Tender la cama', 0, true), T('Regar las plantas', 2), T('Hacer los deberes', 1), T('Lavarse los dientes', 1, true)];
-  const msg = buildMessage('Papá', tasks, 'https://x/#i=abc');
+  const msg = buildMessage('Papá', tasks, 'https://x/#i=abc', { balanceLine: '💰 Saldo de Juan: 🪙120' });
   assert.equal(
     msg,
     [
       '📋 Tareas de Papá (2/5 hechas)',
-      '✅ Tender la cama',
-      '✅ Lavarse los dientes',
-      '⬜ 🔴 Ordenar el cuarto',
-      '⬜ 🟡 Hacer los deberes',
-      '⬜ 🟢 Regar las plantas',
+      '✅ Tender la cama (🪙30)',
+      '✅ Lavarse los dientes (🪙20)',
+      '⬜ 🔴 Ordenar el cuarto (🪙30)',
+      '⬜ 🟡 Hacer los deberes (🪙20)',
+      '⬜ 🟢 Regar las plantas (🪙10)',
+      '',
+      '💰 Saldo de Juan: 🪙120',
       '',
       'Abrir en la app 👇',
       'https://x/#i=abc',
     ].join('\n')
   );
   assert.ok(buildMessage('', tasks, 'u').startsWith('📋 Tareas (2/5 hechas)'));
+});
+
+test('cleanValue acepta enteros de 0 a 9999 y rechaza lo demás', () => {
+  assert.equal(cleanValue(20), 20);
+  assert.equal(cleanValue('35'), 35);
+  assert.equal(cleanValue(0), 0);
+  assert.equal(cleanValue(-1), null);
+  assert.equal(cleanValue(10000), null);
+  assert.equal(cleanValue('abc', 5), 5);
+  assert.equal(cleanValue(undefined), null);
+});
+
+test('el payload lleva el valor como 4.º elemento y un mensaje viejo sin valor sigue siendo válido', () => {
+  const obj = buildPayloadObject('', [T('A', 0, false, 45)]);
+  assert.deepEqual(obj.t[0], ['A', 0, 0, 45]);
+  const viejo = parsePayloadObject({ v: 1, t: [['A', 0, 1]] });
+  assert.equal(viejo.ok, true);
+  assert.equal(viejo.tasks[0].value, null);
+});
+
+test('el merge usa el valor recibido, salvo en el banco (keepLocalValue)', () => {
+  const local = [T('A', 1, false, 20)];
+  const incoming = [T('A', 1, true, 999), T('B', 0, false, 50)];
+  assert.equal(mergeTasks(local, incoming).tasks[0].value, 999);
+  const banco = mergeTasks(local, incoming, { keepLocalValue: true }).tasks;
+  assert.equal(banco[0].value, 20);
+  assert.equal(banco[1].value, 50); // las nuevas traen su valor
+});
+
+test('si llega una tarea sin valor se conserva el local o se usa el de su prioridad', () => {
+  const local = [T('A', 1, false, 25)];
+  const { tasks } = mergeTasks(local, [{ title: 'A', priority: 1, done: true, value: null }, { title: 'B', priority: 2, done: false, value: null }]);
+  assert.equal(tasks[0].value, 25);
+  assert.equal(tasks[1].value, 10);
 });

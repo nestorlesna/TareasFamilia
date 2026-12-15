@@ -9,8 +9,10 @@ import {
   decodePayload,
   mergeTasks,
   importSummary,
+  cleanValue,
   PRIORITY_LABELS,
   MAX_TITLE,
+  MAX_VALUE,
   INVALID_MESSAGE,
 } from './sync.js';
 import { $, el, showDialog, confirmDialog, alertDialog, toast } from './ui.js';
@@ -58,6 +60,7 @@ function render() {
           el('span', { text: '✓', attrs: { 'aria-hidden': 'true' } })
         ),
         el('button', { type: 'button', class: 'task-title', text: task.title, dataset: { act: 'edit' } }),
+        el('span', { class: 'coins', text: `🪙${task.value}`, attrs: { 'aria-label': `${task.value} TareaCash` } }),
         el('span', { class: 'prio', text: PRIORITY_LABELS[task.priority] }),
         el('button', {
           type: 'button',
@@ -74,6 +77,30 @@ function render() {
 
 /* ---------- Diálogos de tarea ---------- */
 
+function valueInput(value) {
+  return el('label', { class: 'value-field' }, [
+    el('span', { text: '🪙', attrs: { 'aria-hidden': 'true' } }),
+    el('input', {
+      type: 'number',
+      value: String(value),
+      min: '0',
+      max: String(MAX_VALUE),
+      step: '1',
+      attrs: { inputmode: 'numeric', 'aria-label': 'Valor en TareaCash' },
+    }),
+  ]);
+}
+
+/** Al cambiar la prioridad, el valor sigue al de la prioridad salvo que se haya escrito uno a mano. */
+function linkValueToPriority(select, input) {
+  let touched = false;
+  input.addEventListener('input', () => (touched = true));
+  select.addEventListener('change', () => {
+    if (!touched) input.value = String(state.values[Number(select.value)]);
+  });
+  return () => (touched = false);
+}
+
 function prioritySelect(value) {
   const select = el('select', { attrs: { 'aria-label': 'Prioridad' } });
   ['🔴 Alta', '🟡 Media', '🟢 Baja'].forEach((label, i) => {
@@ -82,24 +109,25 @@ function prioritySelect(value) {
   return select;
 }
 
-async function addTask(rawTitle, priority) {
+async function addTask(rawTitle, priority, value) {
   const title = cleanTitle(rawTitle);
   if (!title) return false;
   const idx = indexOfTitle(title);
   if (idx >= 0) {
     const existing = state.tasks[idx];
     const ok = await confirmDialog(
-      `Ya existe la tarea «${existing.title}». ¿Querés actualizarla con prioridad ${PRIORITY_LABELS[priority]}?`,
+      `Ya existe la tarea «${existing.title}». ¿Querés actualizarla con prioridad ${PRIORITY_LABELS[priority]} y 🪙${value}?`,
       'Actualizar'
     );
     if (!ok) return false;
     existing.title = title;
     existing.priority = priority;
+    existing.value = value;
     commit();
     toast('Tarea actualizada');
     return true;
   }
-  state.tasks.push({ title, priority, done: false });
+  state.tasks.push({ title, priority, done: false, value });
   commit();
   return true;
 }
@@ -109,9 +137,12 @@ async function editTask(key) {
   if (!task) return;
   const input = el('input', { type: 'text', value: task.title, maxLength: MAX_TITLE, attrs: { 'aria-label': 'Título' } });
   const select = prioritySelect(task.priority);
+  const valueField = valueInput(task.value);
+  const valueEl = valueField.querySelector('input');
+  linkValueToPriority(select, valueEl);
   const value = await showDialog({
     title: 'Editar tarea',
-    body: el('div', { class: 'dlg-form' }, [input, select]),
+    body: el('div', { class: 'dlg-form' }, [input, el('div', { class: 'edit-row' }, [select, valueField])]),
     buttons: [
       { label: 'Cancelar', value: null },
       { label: 'Guardar', value: 'save', variant: 'primary', primary: true },
@@ -130,6 +161,7 @@ async function editTask(key) {
   }
   task.title = title;
   task.priority = Number(select.value);
+  task.value = cleanValue(valueEl.value, state.values[task.priority]);
   commit();
 }
 
@@ -258,7 +290,7 @@ async function importFromText(text) {
     ],
   });
   if (value !== 'import') return;
-  const merged = mergeTasks(state.tasks, tasks);
+  const merged = mergeTasks(state.tasks, tasks, { defaults: state.values });
   state.tasks = merged.tasks;
   commit();
   toast(importSummary(from, merged.added, merged.updated));
@@ -296,18 +328,25 @@ async function pasteDialog() {
 
 /* ---------- Eventos ---------- */
 
+const resetNewValue = linkValueToPriority($('#newPriority'), $('#newValue'));
+$('#newValue').value = String(state.values[1]);
+
 $('#addForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const input = $('#newTitle');
   const select = $('#newPriority');
+  const valueEl = $('#newValue');
   if (!cleanTitle(input.value)) {
     input.focus();
     return;
   }
-  const added = await addTask(input.value, Number(select.value));
+  const priority = Number(select.value);
+  const added = await addTask(input.value, priority, cleanValue(valueEl.value, state.values[priority]));
   if (added) {
     input.value = '';
     select.value = '1';
+    valueEl.value = String(state.values[1]);
+    resetNewValue();
   }
   input.focus();
 });
